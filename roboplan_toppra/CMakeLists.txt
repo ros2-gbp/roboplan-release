@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(roboplan_toppra VERSION 0.8.0)
+project(roboplan_toppra VERSION 0.9.0)
 
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND CMAKE_CXX_COMPILER_FRONTEND_VARIANT
                                              STREQUAL "MSVC")
@@ -40,7 +40,7 @@ if(NOT toppra_FOUND)
   FetchContent_Declare(
     toppra
     GIT_REPOSITORY https://github.com/hungpham2511/toppra.git
-    GIT_TAG 0.6.10
+    GIT_TAG 0.6.11
     SOURCE_SUBDIR
     cpp)
   # toppra maps the deprecated BUILD_TESTS variable onto BUILD_TESTING with a
