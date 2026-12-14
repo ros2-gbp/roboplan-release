@@ -188,6 +188,35 @@ TEST(RoboPlanJointGroupTest, AddGroupFromJointsChainAndGroups) {
   EXPECT_FALSE(scene.addGroupFromGroups("bad", {"missing_group"}).has_value());
 }
 
+TEST(RoboPlanJointGroupTest, RemoveGroup) {
+  Scene scene("groups_scene", loadUrdfSceneDescriptionFromXml(kUrdf));
+
+  ASSERT_TRUE(scene.addGroup("arm", {"revolute_joint", "mimic_joint"}).has_value());
+  ASSERT_TRUE(scene.addGroupFromGroups("arm_copy", {"arm"}).has_value());
+
+  // Removing the group works, and it can no longer be looked up
+  const auto removed = scene.removeGroup("arm");
+  ASSERT_TRUE(removed.has_value()) << removed.error();
+  const auto lookup = scene.getJointGroupInfo("arm");
+  ASSERT_FALSE(lookup.has_value());
+  EXPECT_EQ(lookup.error(), "Group name 'arm' not found in joint_group_info_map_.");
+
+  // A group built from the removed group is not affected.
+  const auto copy_info = scene.getJointGroupInfo("arm_copy").value();
+  EXPECT_THAT(copy_info.joint_names, ::testing::ElementsAre("revolute_joint", "mimic_joint"));
+
+  // Removing a missing group is an error
+  const auto missing = scene.removeGroup("arm");
+  ASSERT_FALSE(missing.has_value());
+  EXPECT_EQ(missing.error(), "Group name 'arm' not found in joint_group_info_map_.");
+
+  // Removing the default group is an error, and the default group is kept
+  const auto default_group = scene.removeGroup("");
+  ASSERT_FALSE(default_group.has_value());
+  EXPECT_EQ(default_group.error(), "Cannot remove the default whole-model group.");
+  EXPECT_TRUE(scene.getJointGroupInfo("").has_value());
+}
+
 TEST_F(RoboPlanJointTest, CurrentJointPositionsWithMimics) {
   Eigen::VectorXd q(3);
   q << 1.0, 0.0, 0.5;
@@ -245,6 +274,46 @@ TEST_F(RoboPlanJointTest, ExpandCollapse) {
   EXPECT_FLOAT_EQ(expanded(0), pos(0));
   EXPECT_FLOAT_EQ(expanded(1), pos(1));
   EXPECT_FLOAT_EQ(expanded(2), pos(2));
+}
+
+TEST(RoboPlanFloatingJointTest, ValidateFloatingBaseConfiguration) {
+  const std::string urdf = R"(
+<robot name="floating_robot">
+  <link name="world"/>
+  <link name="base_link"/>
+  <link name="link1"/>
+  <joint name="floating_joint" type="floating">
+    <parent link="world"/>
+    <child link="base_link"/>
+  </joint>
+  <joint name="revolute_joint" type="revolute">
+    <parent link="base_link"/>
+    <child link="link1"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-1.0" upper="1.0" effort="100" velocity="1.0"/>
+  </joint>
+</robot>
+)";
+  Scene scene("floating_scene", loadUrdfSceneDescriptionFromXml(urdf));
+  ASSERT_EQ(scene.getJointInfo("floating_joint").value().type, JointType::FLOATING);
+  ASSERT_EQ(scene.getModel().nq, 8);
+
+  // [x, y, z, qx, qy, qz, qw, revolute]
+  Eigen::VectorXd q{{1.0, -2.0, 0.5, 0.0, 0.0, 0.0, 1.0, 0.5}};
+  EXPECT_TRUE(scene.isValidConfiguration(q));
+  EXPECT_TRUE(scene.validateReferencePositions(q).has_value());
+
+  // A non-unit quaternion is invalid.
+  Eigen::VectorXd q_bad_quat = q;
+  q_bad_quat(6) = 2.0;
+  EXPECT_FALSE(scene.isValidConfiguration(q_bad_quat));
+  EXPECT_FALSE(scene.validateReferencePositions(q_bad_quat).has_value());
+
+  // Limits on the other joints are still enforced.
+  Eigen::VectorXd q_bad_revolute = q;
+  q_bad_revolute(7) = 2.0;
+  EXPECT_FALSE(scene.isValidConfiguration(q_bad_revolute));
+  EXPECT_FALSE(scene.validateReferencePositions(q_bad_revolute).has_value());
 }
 
 }  // namespace roboplan
